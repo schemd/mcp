@@ -42,8 +42,8 @@
   },
   "devDependencies": {
     "@schemd/core": "1.6.1",
-    "@schemd/json": "file:../json",
-    "@schemd/layout": "file:../layout",
+    "@schemd/json": "0.1.0",
+    "@schemd/layout": "0.1.0",
     "@types/node": "^26.0.0",
     "@vitest/coverage-v8": "^5.1.0",
     "typescript": "^7.0.2",

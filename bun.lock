@@ -6,8 +6,8 @@
       "name": "@schemd/mcp",
       "devDependencies": {
         "@schemd/core": "1.6.1",
-        "@schemd/json": "file:../json",
-        "@schemd/layout": "file:../layout",
+        "@schemd/json": "0.1.0",
+        "@schemd/layout": "0.1.0",
         "@types/node": "^26.0.0",
         "@vitest/coverage-v8": "^5.1.0",
         "typescript": "^7.0.2",
@@ -75,9 +75,9 @@
 
     "@schemd/core": ["@schemd/core@1.6.1", "", {}, "sha512-FEvk8g7dKQv876l6ELqYmJwm+/Oqzvno2FfFKcJ1VRok9vmFdX5su81mdHHTDadHBMZqq0M6CvOW2kApVxDD1w=="],
 
-    "@schemd/json": ["@schemd/json@file:../json", { "devDependencies": { "@schemd/core": "1.6.1", "@vitest/coverage-v8": "^5.1.0", "typescript": "^7.0.2", "vitest": "^5.1.0" }, "peerDependencies": { "@schemd/core": "^1.6.0" } }],
+    "@schemd/json": ["@schemd/json@0.1.0", "", { "peerDependencies": { "@schemd/core": "^1.6.0" } }, "sha512-FY7u6OSYO87Hhmdjc9L5jaWaexq4d3Xn7yx6X19iUuQlWJHzdupS/dd0yGIxXp7WBC4McF2pnebexCyqS/9Ohg=="],
 
-    "@schemd/layout": ["@schemd/layout@file:../layout", { "devDependencies": { "@schemd/core": "1.6.1", "@vitest/coverage-v8": "^5.1.0", "typescript": "^7.0.2", "vitest": "^5.1.0" }, "peerDependencies": { "@schemd/core": "^1.6.0" } }],
+    "@schemd/layout": ["@schemd/layout@0.1.0", "", { "peerDependencies": { "@schemd/core": "^1.6.0" } }, "sha512-XMa47A5Ty0ukGFHcWLWkl5Xli8o2XsfldRKk3aGNlWF6jH0x3Ff2OHM5w+A0RRZHstndsMycbNudwvBaePseAw=="],
 
     "@types/chai": ["@types/chai@5.2.3", "", { "dependencies": { "@types/deep-eql": "*", "assertion-error": "^2.0.1" } }, "sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA=="],
 

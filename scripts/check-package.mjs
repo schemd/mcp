@@ -20,13 +20,8 @@ try {
   assert.ok(existsSync(join(root, 'dist/index.js')), 'Build the package before checking its tarball.');
   const [packed] = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], root));
   writeFileSync(join(scratch, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  const peers = ['json', 'layout'].map(name => {
-    const [peer] = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', scratch],
-      join(root, '..', name)));
-    return join(scratch, peer.filename);
-  });
   npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false',
-    ...peers, join(scratch, packed.filename)], scratch);
+    join(scratch, packed.filename)], scratch);
 
   const specifiers = Object.keys(manifest.exports).map((subpath) =>
     subpath === '.' ? manifest.name : manifest.name + subpath.slice(1));

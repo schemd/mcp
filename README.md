@@ -30,13 +30,7 @@ node ./dist/cli.js
 
 ## Development and releases
 
-Use Node.js 24 or newer and Bun 1.4.5. Check out [json](https://github.com/schemd/json)
-and [layout](https://github.com/schemd/layout) at v0.1.0 beside this repo in
-`../json` and `../layout`. Run `bun ci && bun run build` in each first. This lets
-CI test the initial packages together before npm lists them. The release job also
-checks that both peers have been published before it publishes MCP.
-
-In this repo run `bun ci`, `bun run check`, `bun run build`,
+Use Node.js 24 or newer and Bun 1.4.5. Run `bun ci`, `bun run check`, `bun run build`,
 `bun run test:coverage` and `node scripts/check-package.mjs` to verify a checkout.
 
 Push a tag matching the manifest (for example, `v0.1.0`) on a commit from `main`
@@ -44,7 +38,6 @@ with a corresponding changelog section. GitHub Actions tests the installed packa
 on Linux, macOS and Windows with Node.js 24 and 26. After verification, `ci.yml`
 publishes the verified tarball via npm trusted publishing and creates a GitHub release.
 
-If npm needs initial authorization before trusted publishing is available, the
-`v0.1.0` publish step alone accepts an optional `NPM_BOOTSTRAP_TOKEN` Actions
-secret. Remove it after the first release and authorize GitHub Actions for this
-repository's `ci.yml` in npm's trusted publisher settings.
+Configure [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
+for GitHub Actions with organization `schemd`, repository `mcp` and workflow
+filename `ci.yml`. Leave the environment blank and allow direct `npm publish`.
