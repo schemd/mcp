@@ -154,6 +154,31 @@ describe('@schemd/mcp', () => {
 		expect(server.callTool('schemd_compile', { source: 'resistor:R1 at (100, 100) #amber', fence: { bounds: { width: 300, height: 200 } } }).isError).toBeUndefined();
 		expect(server.callTool('no_such_tool').isError).toBe(true);
 		expect(server.handleMessage({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'schemd_schema', arguments: { family: 'uml' } } })?.result).toBeDefined();
+
+		// fence.standard schema declaration and forwarding
+		const compileTool = server.tools.find((t) => t.name === 'schemd_compile');
+		const fenceProps = (compileTool?.inputSchema.properties as { fence?: { properties?: Record<string, unknown> } })?.fence?.properties;
+		expect(fenceProps?.standard).toEqual({ enum: ['ieee', 'iec'] });
+
+		const iecCompiled = server.callTool('schemd_compile', {
+			source: 'resistor:R1 "10 k" at (100, 100) #amber',
+			fence: { title: 'IEC Sheet', bounds: 'auto', standard: 'iec' }
+		});
+		expect(iecCompiled.isError).toBeUndefined();
+		expect(iecCompiled.structuredContent.svg as string).toContain('<svg');
+
+		const jsonSchemaRes = server.callTool('schemd_schema', { section: 'json-schema' }).structuredContent.schema as {
+			properties?: { fence?: { properties?: Record<string, unknown> } };
+		};
+		if (jsonSchemaRes.properties?.fence?.properties && 'standard' in jsonSchemaRes.properties.fence.properties) {
+			expect(iecCompiled.structuredContent.svg as string).toContain('width="52" height="20"');
+			expect(
+				server.callTool('schemd_diagnose', {
+					source: 'resistor:R1 "10 k" at (100, 100) #amber',
+					fence: { standard: 'bogus' }
+				}).structuredContent.ok
+			).toBe(false);
+		}
 	});
 
 	it('streams newline-delimited JSON-RPC over attachStdioTransport including split UTF-8 chunks', () => {

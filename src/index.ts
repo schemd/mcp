@@ -173,7 +173,8 @@ const FENCE_PROP = {
 				{ type: 'object', required: ['width', 'height'], properties: { width: { type: 'integer' }, height: { type: 'integer' } } }
 			]
 		},
-		labels: { enum: ['both', 'value', 'id', 'none'] }
+		labels: { enum: ['both', 'value', 'id', 'none'] },
+		standard: { enum: ['ieee', 'iec'] }
 	}
 };
 
@@ -339,12 +340,21 @@ const errResult = (payload: Readonly<Record<string, unknown>>): McpToolResult =>
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
-const buildFence = (raw: unknown, limits: SchematicLimitOptions): SchematicFence => {
+type McpFence = SchematicFence & { readonly standard?: 'ieee' | 'iec' };
+
+const buildFence = (raw: unknown, limits: SchematicLimitOptions): McpFence => {
 	const f = isObj(raw) ? raw : {};
 	const title = typeof f.title === 'string' && f.title.length > 0 ? f.title : 'Schematic';
 	const bounds: NonNullable<SchematicFence['bounds']> = f.bounds === 'auto' || isObj(f.bounds) ? (f.bounds as NonNullable<SchematicFence['bounds']>) : 'auto';
 	const labels = typeof f.labels === 'string' ? (f.labels as SchematicFence['labels']) : undefined;
-	return { title, bounds, limits, ...(labels === undefined ? {} : { labels }) };
+	const standard = typeof f.standard === 'string' ? (f.standard as 'ieee' | 'iec') : undefined;
+	return {
+		title,
+		bounds,
+		limits,
+		...(labels === undefined ? {} : { labels }),
+		...(standard === undefined ? {} : { standard })
+	};
 };
 
 const readResource = (uri: string): { readonly uri: string; readonly mimeType: string; readonly text: string } | undefined => {
