@@ -21,7 +21,7 @@ try {
   const [packed] = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', scratch], root));
   writeFileSync(join(scratch, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
   npm(['install', '--ignore-scripts', '--no-audit', '--no-fund', '--package-lock=false',
-    join(scratch, packed.filename)], scratch);
+    join(scratch, packed.filename), ...process.argv.slice(2)], scratch);
 
   const specifiers = Object.keys(manifest.exports).map((subpath) =>
     subpath === '.' ? manifest.name : manifest.name + subpath.slice(1));
@@ -31,7 +31,19 @@ try {
 
   let smoke = `import assert from 'node:assert/strict';\n${imports}\n`;
   smoke += `const server = entry0.createSchemdMcpServer();
-  assert.equal(typeof server.handleMessage, "function");`;
+  assert.equal(typeof server.handleMessage, "function");
+  assert.equal(entry0.SERVER_INFO.version, '${manifest.version}');
+  const fence = { standard: 'iec' };
+  const source = 'resistor:R1 at (100, 100) #amber';
+  const tools = server.tools.find(t => t.name === 'schemd_compile').inputSchema.properties;
+  const schema = server.callTool('schemd_schema', { section: 'json-schema' }).structuredContent.schema;
+  const document = { fence, components: [{ kind: 'resistor', id: 'R1', at: { x: 100, y: 100 } }] };
+  const check = (response, advertised) => {
+    if (advertised) assert.match(response.structuredContent.svg, /symbol-resistor-iec/);
+    else assert.equal(response.isError, true);
+  };
+  check(server.callTool('schemd_compile', { source, fence, autoLayout: true }), tools.fence.properties.standard);
+  check(server.callTool('schemd_from_json', { document }), schema.properties.fence.properties.standard);`;
   writeFileSync(join(scratch, 'consumer.mjs'), smoke);
   execFileSync(process.execPath, [join(scratch, 'consumer.mjs')], { cwd: scratch, stdio: 'inherit' });
   execFileSync('bun', [join(scratch, 'consumer.mjs')], { cwd: scratch, stdio: 'inherit' });

@@ -2,6 +2,8 @@
 
 Zero-dependency Model Context Protocol (MCP) server for `schemd` — built directly on `@schemd/core`, `@schemd/json`, and `@schemd/layout`.
 
+Use `@schemd/core` 1.7.0 or later for `fence.standard` and `@schemd/json` 0.1.1 or later for that field in `schemd_from_json`. Install `@schemd/layout` 0.1.1 for standard-aware measurement. Existing documents without a sheet standard continue to work on core 1.6.x and the 0.1.0 companions.
+
 ## Configure in an MCP client
 
 ```json
@@ -33,7 +35,7 @@ node ./dist/cli.js
 Use Node.js 24 or newer and Bun 1.4.5. Run `bun ci`, `bun run check`, `bun run build`,
 `bun run test:coverage` and `node scripts/check-package.mjs` to verify a checkout.
 
-Push a tag matching the manifest (for example, `v0.1.0`) on a commit from `main`
+Push a tag matching the manifest (for example, `v0.1.1`) on a commit from `main`
 with a corresponding changelog section. GitHub Actions tests the installed package
 on Linux, macOS and Windows with Node.js 24 and 26. After verification, `ci.yml`
 publishes the verified tarball via npm trusted publishing and creates a GitHub release.

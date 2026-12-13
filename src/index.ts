@@ -29,13 +29,13 @@ import {
 } from '@schemd/core/grammar';
 import { describeComponentPorts, SCHEMATIC_COMPONENT_SCHEMAS } from '@schemd/core/schema';
 import { snapshotSchematic } from '@schemd/core/snapshot';
-import { compileSchemdJson, jsonToSchemd } from '@schemd/json';
+import { compileSchemdJson, jsonToSchemd, validateSchemdJson } from '@schemd/json';
 import { layoutSchematic } from '@schemd/layout';
 
 /** MCP server metadata. */
 export const SERVER_INFO = Object.freeze({
 	name: '@schemd/mcp',
-	version: '0.1.0'
+	version: '0.1.1'
 });
 
 /** Supported MCP protocol revisions (newest preferred). */
@@ -163,6 +163,24 @@ export const PREVIEW_HTML = `<!doctype html>
 </html>
 `;
 
+const CORE_STANDARD = 'standard' in SCHEMATIC_LANGUAGE_DESCRIPTOR.fence.attributes;
+// JSON 0.1.0 delegates schema generation to core, but rejects standard itself.
+// Probe the validator once so mixed installations advertise only usable fields.
+const JSON_STANDARD = CORE_STANDARD && validateSchemdJson({
+	fence: { standard: 'iec' },
+	components: [{ kind: 'resistor', id: 'R1', at: { x: 100, y: 100 } }]
+}).length === 0;
+
+function documentSchema(): Readonly<Record<string, unknown>> {
+	const schema = buildSchemdJsonSchema();
+	if (CORE_STANDARD && !JSON_STANDARD) {
+		const { properties } = schema as { properties: { fence: { properties: Record<string, unknown> } } };
+		const { standard: _standard, ...fields } = properties.fence.properties;
+		return { ...schema, properties: { ...properties, fence: { ...properties.fence, properties: fields } } };
+	}
+	return schema;
+}
+
 const FENCE_PROP = {
 	type: 'object',
 	properties: {
@@ -174,7 +192,7 @@ const FENCE_PROP = {
 			]
 		},
 		labels: { enum: ['both', 'value', 'id', 'none'] },
-		standard: { enum: ['ieee', 'iec'] }
+		...(CORE_STANDARD ? { standard: { enum: ['ieee', 'iec'] } } : {})
 	}
 };
 
@@ -338,16 +356,18 @@ const errResult = (payload: Readonly<Record<string, unknown>>): McpToolResult =>
 	isError: true
 });
 
+const standardError = (message: string): McpToolResult =>
+	errResult({ ok: false, error: message, issues: [{ path: '/fence/standard', message }] });
+
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 type McpFence = SchematicFence & { readonly standard?: 'ieee' | 'iec' };
 
-const buildFence = (raw: unknown, limits: SchematicLimitOptions): McpFence => {
+const buildFence = (raw: unknown, limits: SchematicLimitOptions, standard: McpFence['standard']): McpFence => {
 	const f = isObj(raw) ? raw : {};
 	const title = typeof f.title === 'string' && f.title.length > 0 ? f.title : 'Schematic';
 	const bounds: NonNullable<SchematicFence['bounds']> = f.bounds === 'auto' || isObj(f.bounds) ? (f.bounds as NonNullable<SchematicFence['bounds']>) : 'auto';
 	const labels = typeof f.labels === 'string' ? (f.labels as SchematicFence['labels']) : undefined;
-	const standard = typeof f.standard === 'string' ? (f.standard as 'ieee' | 'iec') : undefined;
 	return {
 		title,
 		bounds,
@@ -364,7 +384,7 @@ const readResource = (uri: string): { readonly uri: string; readonly mimeType: s
 		case 'schemd://reference/grammar.gbnf':
 			return { uri, mimeType: 'text/plain', text: buildSchemdGbnf() };
 		case 'schemd://reference/schema.json':
-			return { uri, mimeType: 'application/schema+json', text: JSON.stringify(buildSchemdJsonSchema(), null, 2) };
+			return { uri, mimeType: 'application/schema+json', text: JSON.stringify(documentSchema(), null, 2) };
 		case 'schemd://reference/descriptor.json':
 			return { uri, mimeType: 'application/json', text: JSON.stringify(SCHEMATIC_LANGUAGE_DESCRIPTOR) };
 		case 'ui://schemd/preview.html':
@@ -405,6 +425,19 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 	const limits: SchematicLimitOptions = { ...DEFAULT_MCP_LIMITS, ...serverOptions.limits };
 
 	const callTool = (name: string, args: Readonly<Record<string, unknown>> = {}): McpToolResult => {
+		const fromJson = name === 'schemd_from_json';
+		const rawFence = fromJson && isObj(args.document) ? args.document.fence : args.fence;
+		const standard = isObj(rawFence) ? rawFence.standard : undefined;
+		if (standard !== undefined && standard !== 'ieee' && standard !== 'iec') {
+			return standardError('fence.standard must be ieee or iec.');
+		}
+		if (standard !== undefined && !CORE_STANDARD) {
+			return standardError('fence.standard requires @schemd/core >= 1.7.0.');
+		}
+		if (standard !== undefined && fromJson && !JSON_STANDARD) {
+			return standardError('JSON fence.standard requires @schemd/json >= 0.1.1.');
+		}
+		const fence = buildFence(rawFence, limits, standard);
 		switch (name) {
 			case 'schemd_schema': {
 				if (typeof args.kind === 'string') {
@@ -424,7 +457,7 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 					switch (args.section) {
 						case 'ebnf': return okResult({ section: 'ebnf', text: buildSchemdEbnf() });
 						case 'gbnf': return okResult({ section: 'gbnf', text: buildSchemdGbnf() });
-						case 'json-schema': return okResult({ section: 'json-schema', schema: buildSchemdJsonSchema() });
+						case 'json-schema': return okResult({ section: 'json-schema', schema: documentSchema() });
 						case 'fence': return okResult({ section: 'fence', data: SCHEMATIC_LANGUAGE_DESCRIPTOR.fence });
 						case 'placement': return okResult({ section: 'placement', data: SCHEMATIC_LANGUAGE_DESCRIPTOR.placement });
 						case 'connection': return okResult({ section: 'connection', data: SCHEMATIC_LANGUAGE_DESCRIPTOR.connection });
@@ -442,7 +475,6 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 
 			case 'schemd_compile': {
 				if (typeof args.source !== 'string') return errResult({ error: 'source must be a string.' });
-				const fence = buildFence(args.fence, limits);
 				let source = args.source;
 				if (args.autoLayout === true) {
 					const laid = layoutSchematic(source, { fence });
@@ -474,21 +506,18 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 			}
 
 			case 'schemd_diagnose': {
-				const fence = buildFence(args.fence, limits);
 				const audited = auditSchematic(args.source, fence);
 				if (!audited.ok) return okResult({ ok: false, diagnostics: audited.diagnostics, labelOverlaps: [] });
 				return okResult({ ok: true, diagnostics: [], labelOverlaps: audited.labelOverlaps });
 			}
 
 			case 'schemd_inspect': {
-				const fence = buildFence(args.fence, limits);
 				const audited = auditSchematic(args.source, fence);
 				return audited.ok ? okResult(audited as unknown as Record<string, unknown>) : errResult(audited as unknown as Record<string, unknown>);
 			}
 
 			case 'schemd_describe': {
 				if (typeof args.source !== 'string') return errResult({ error: 'source must be a string.' });
-				const fence = buildFence(args.fence, limits);
 				const diags = diagnoseSchematicStructured(args.source, fence);
 				if (diags.length > 0) return errResult({ ok: false, diagnostics: diags });
 				const doc = parseSchematic(args.source, fence);
@@ -497,7 +526,6 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 
 			case 'schemd_snapshot': {
 				if (typeof args.source !== 'string') return errResult({ error: 'source must be a string.' });
-				const fence = buildFence(args.fence, limits);
 				const diags = diagnoseSchematicStructured(args.source, fence);
 				if (diags.length > 0) return errResult({ ok: false, diagnostics: diags });
 				const doc = parseSchematic(args.source, fence);
@@ -531,7 +559,6 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 
 			case 'schemd_layout': {
 				if (typeof args.source !== 'string') return errResult({ error: 'source must be a string.' });
-				const fence = buildFence(args.fence, limits);
 				const res = layoutSchematic(args.source, {
 					fence,
 					...(typeof args.columnGap === 'number' ? { columnGap: args.columnGap } : {}),
@@ -548,7 +575,7 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 				}
 				try {
 					const source = patchSchematicSource(args.source, args.edits as readonly SchematicSourceEdit[]);
-					const audited = auditSchematic(source, buildFence(args.fence, limits));
+					const audited = auditSchematic(source, fence);
 					return okResult({ source, ...audited });
 				} catch (error) {
 					return errResult({ ok: false, error: (error as Error).message });
