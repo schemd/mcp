@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	attachStdioTransport,
 	createSchemdMcpServer,
@@ -155,6 +155,79 @@ describe('@schemd/mcp', () => {
 		expect(server.callTool('no_such_tool').isError).toBe(true);
 		expect(server.handleMessage({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'schemd_schema', arguments: { family: 'uml' } } })?.result).toBeDefined();
 	});
+
+	it('rejects invalid standards in direct calls and JSON-RPC before invoking core', () => {
+		const server = createSchemdMcpServer();
+		for (const standard of [null, false, 1, {}, [], '', 'bogus']) {
+			const args = { source: SAMPLE, fence: { standard } };
+			const error = { isError: true, structuredContent: { ok: false, issues: [{ path: '/fence/standard' }] } };
+			expect(server.callTool('schemd_diagnose', args)).toMatchObject(error);
+			expect(server.handleMessage({
+				jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'schemd_compile', arguments: args }
+			})?.result).toMatchObject(error);
+		}
+	});
+
+	it('advertises only the standards the installed compiler can draw', () => {
+		const server = createSchemdMcpServer();
+		const attrs = server.callTool('schemd_schema', { section: 'fence' }).structuredContent.data as { attributes: object };
+		const supported = 'standard' in attrs.attributes;
+		const source = 'resistor:R1 at (100, 100) #amber';
+		for (const tool of server.tools) {
+			const { fence } = tool.inputSchema.properties as { fence?: { properties: Record<string, unknown> } };
+			if (!fence) continue;
+			expect(fence.properties.standard).toEqual(supported ? { enum: ['ieee', 'iec'] } : undefined);
+			if (!supported) {
+				expect(server.callTool(tool.name, { source, fence: { standard: 'iec' }, edits: [] }))
+					.toMatchObject({ isError: true, structuredContent: { error: expect.stringContaining('@schemd/core') } });
+			}
+		}
+		for (const autoLayout of [false, true]) {
+			const result = server.callTool('schemd_compile', { source, autoLayout, fence: { standard: 'iec' } });
+			if (supported) expect(result.structuredContent.svg).toContain('symbol-resistor-iec');
+			else expect(result.isError).toBe(true);
+		}
+	});
+
+	it.each([[false, false], [true, false], [true, true]] as const)(
+		'keeps discovery and JSON conversion aligned (core standard = %s, JSON standard = %s)',
+		async (coreStandard, jsonStandard) => {
+			vi.resetModules();
+			const attributes = coreStandard ? { standard: { enum: ['ieee', 'iec'] } } : {};
+			vi.doMock('@schemd/core/grammar', () => ({
+				SCHEMATIC_LANGUAGE_DESCRIPTOR: { fence: { attributes } },
+				buildSchemdJsonSchema: () => ({ properties: { fence: { properties: { title: {}, ...attributes } } } })
+			}));
+			vi.doMock('@schemd/json', () => ({
+				validateSchemdJson: () => jsonStandard ? [] : [{ path: '/fence/standard' }],
+				jsonToSchemd: () => ({ ok: true }),
+				compileSchemdJson: () => ({ ok: true })
+			}));
+			try {
+				const server = (await import('../src/index.js')).createSchemdMcpServer();
+				const schema = server.callTool('schemd_schema', { section: 'json-schema' }).structuredContent.schema;
+				const resource = server.handleMessage({
+					jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri: 'schemd://reference/schema.json' }
+				})?.result as { contents: [{ text: string }] };
+				expect(JSON.parse(resource.contents[0].text)).toEqual(schema);
+				expect(schema).toHaveProperty('properties.fence.properties.title');
+				expect(schema).toHaveProperty('properties.fence.properties', jsonStandard ? { title: {}, ...attributes } : { title: {} });
+				const document = { fence: { standard: 'iec' }, components: [{ kind: 'resistor', id: 'R1' }] };
+				for (const compile of [true, false]) {
+					const result = server.callTool('schemd_from_json', { document, compile });
+					expect(result.structuredContent.ok).toBe(jsonStandard);
+					if (!jsonStandard) expect(result.structuredContent.error).toContain(coreStandard ? '@schemd/json' : '@schemd/core');
+				}
+				if (coreStandard) {
+					const result = server.callTool('schemd_compile', { source: SAMPLE, fence: { standard: 'ieee' } });
+					expect(result.structuredContent.ok).toBe(true);
+				}
+			} finally {
+				vi.doUnmock('@schemd/core/grammar');
+				vi.doUnmock('@schemd/json');
+			}
+		}
+	);
 
 	it('streams newline-delimited JSON-RPC over attachStdioTransport including split UTF-8 chunks', () => {
 		const server = createSchemdMcpServer({ limits: { routingAttempts: 8 } });

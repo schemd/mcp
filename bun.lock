@@ -15,8 +15,8 @@
       },
       "peerDependencies": {
         "@schemd/core": "^1.6.0",
-        "@schemd/json": ">=0.1.0",
-        "@schemd/layout": ">=0.1.0",
+        "@schemd/json": "^0.1.0",
+        "@schemd/layout": "^0.1.0",
       },
     },
   },
