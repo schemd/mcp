@@ -1,8 +1,8 @@
 {
   "name": "@schemd/mcp",
   "version": "0.1.1",
-  "description": "Zero-dependency Model Context Protocol (MCP) server for schemd compilation, diagnostics, layout, and inspection.",
-  "homepage": "https://schemd.johnowolabiidogun.dev",
+  "description": "Model Context Protocol (MCP) server for generating, laying out and checking circuit diagrams with schemd.",
+  "homepage": "https://schemd.johnowolabiidogun.dev/packages/mcp",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/schemd/mcp.git"
@@ -56,8 +56,8 @@
     "schemd",
     "mcp",
     "model-context-protocol",
-    "ai",
-    "agent",
+    "ai-agent",
+    "circuit-diagram",
     "schematic",
     "svg"
   ],

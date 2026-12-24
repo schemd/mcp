@@ -2,6 +2,8 @@
 
 Zero-dependency Model Context Protocol (MCP) server for `schemd` — built directly on `@schemd/core`, `@schemd/json`, and `@schemd/layout`.
 
+[MCP tools and examples](https://schemd.johnowolabiidogun.dev/packages/mcp) · [Machine interfaces](https://schemd.johnowolabiidogun.dev/docs/latest/machine-interfaces) · [Circuit playground](https://schemd.johnowolabiidogun.dev/playground)
+
 Use `@schemd/core` 1.7.0 or later for `fence.standard` and `@schemd/json` 0.1.1 or later for that field in `schemd_from_json`. Install `@schemd/layout` 0.1.1 for standard-aware measurement. Existing documents without a sheet standard continue to work on core 1.6.x and the 0.1.0 companions.
 
 ## Configure in an MCP client
