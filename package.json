@@ -1,6 +1,6 @@
 {
   "name": "@schemd/mcp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Model Context Protocol (MCP) server for generating, laying out and checking circuit diagrams with schemd.",
   "homepage": "https://schemd.johnowolabiidogun.dev/packages/mcp",
   "repository": {
@@ -44,10 +44,10 @@
     "@schemd/core": "1.6.1",
     "@schemd/json": "0.1.0",
     "@schemd/layout": "0.1.0",
-    "@types/node": "^26.0.0",
-    "@vitest/coverage-v8": "^5.1.0",
-    "typescript": "^7.0.2",
-    "vitest": "^5.1.0"
+    "@types/node": "^26.6.12",
+    "@vitest/coverage-v8": "^5.1.2",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=24"
@@ -62,5 +62,5 @@
     "svg"
   ],
   "license": "MIT",
-  "packageManager": "bun@1.4.5"
+  "packageManager": "bun@1.5.0"
 }

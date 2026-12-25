@@ -12,6 +12,7 @@ import {
 	compileSchematic,
 	COMPONENT_KINDS,
 	parseSchematic,
+	parseSchematicColor,
 	schematicSourceMap,
 	type SchemdOutputMode,
 	type SchematicFence,
@@ -35,7 +36,7 @@ import { layoutSchematic } from '@schemd/layout';
 /** MCP server metadata. */
 export const SERVER_INFO = Object.freeze({
 	name: '@schemd/mcp',
-	version: '0.1.1'
+	version: '0.1.2'
 });
 
 /** Supported MCP protocol revisions (newest preferred). */
@@ -196,6 +197,71 @@ const FENCE_PROP = {
 	}
 };
 
+/** The JSON Schema subset that describes a `schemd_patch` edit and that {@link validateField} enforces. */
+interface FieldSchema {
+	readonly type: string | readonly string[];
+	readonly const?: string;
+	readonly pattern?: string;
+	readonly description?: string;
+	readonly items?: FieldSchema;
+	readonly properties?: Readonly<Record<string, FieldSchema>>;
+	readonly required?: readonly string[];
+	readonly propertyNames?: { readonly pattern: string };
+	readonly additionalProperties?: false | FieldSchema;
+}
+
+const ID: FieldSchema = { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*$', description: 'Identifier: a letter, then letters, digits, _ or -.' };
+const ENDPOINT: FieldSchema = { type: 'string', pattern: '^[A-Za-z][A-Za-z0-9_-]*\\.[A-Za-z][A-Za-z0-9_+-]*$', description: 'Terminal written as ID.port.' };
+const TEXT = { type: 'string', pattern: '^[^"\\n\\r\\u2028\\u2029]*$', description: 'Single-line text without double quotes.' } as const;
+const COLOR: FieldSchema = { type: 'string', description: 'One color: #name, a hex color, rgb(...) or hsl(...).' };
+const NUMBER: FieldSchema = { type: 'number' };
+const OPTION_KEY = '^[a-z][a-z0-9-]*$';
+const OPTION_VALUE: FieldSchema = { ...TEXT, type: ['string', 'number'] };
+
+const editSchema = (op: SchematicSourceEdit['op'], properties: Readonly<Record<string, FieldSchema>>, required: readonly string[]): FieldSchema => ({
+	type: 'object',
+	required: ['op', ...required],
+	properties: { op: { type: 'string', const: op }, ...properties },
+	additionalProperties: false
+});
+
+/** Every `schemd_patch` operation. The advertised input schema and the validation both come from here. */
+const EDIT_SCHEMAS: Readonly<Record<SchematicSourceEdit['op'], FieldSchema>> = {
+	'add-component': editSchema('add-component', {
+		kind: ID,
+		id: ID,
+		label: TEXT,
+		at: { type: 'object', required: ['x', 'y'], properties: { x: NUMBER, y: NUMBER }, additionalProperties: false },
+		color: COLOR,
+		options: { type: 'object', propertyNames: { pattern: OPTION_KEY }, additionalProperties: OPTION_VALUE }
+	}, ['kind', 'id', 'color']),
+	'remove-component': editSchema('remove-component', {
+		id: ID,
+		removeConnections: { type: 'boolean', description: 'Also remove the connections of the component. Default: true.' }
+	}, ['id']),
+	'move-component': editSchema('move-component', { id: ID, x: NUMBER, y: NUMBER }, ['id', 'x', 'y']),
+	'set-label': editSchema('set-label', { id: ID, label: { ...TEXT, description: `${TEXT.description} Omit it to remove the label.` } }, ['id']),
+	'set-option': editSchema('set-option', {
+		id: ID,
+		key: { type: 'string', pattern: OPTION_KEY, description: 'Option name: a lowercase letter, then lowercase letters, digits or -.' },
+		value: { ...OPTION_VALUE, description: `${TEXT.description} Omit it to remove the option.` }
+	}, ['id', 'key']),
+	'add-connection': editSchema('add-connection', {
+		from: ENDPOINT,
+		to: ENDPOINT,
+		color: COLOR,
+		options: {
+			type: 'array',
+			items: {
+				type: 'string',
+				pattern: '^[a-z][a-z-]*(?:=(?:"[^"\\n\\r\\u2028\\u2029]*"|[^\\s"\\[\\]]+))?$',
+				description: 'One connection option per item, such as ortho, net=VCC or label="supply rail".'
+			}
+		}
+	}, ['from', 'to', 'color']),
+	'remove-connection': editSchema('remove-connection', { from: ENDPOINT, to: ENDPOINT }, ['from', 'to'])
+};
+
 const TOOLS: readonly McpToolDefinition[] = Object.freeze([
 	{
 		name: 'schemd_schema',
@@ -309,7 +375,7 @@ const TOOLS: readonly McpToolDefinition[] = Object.freeze([
 			required: ['source', 'edits'],
 			properties: {
 				source: { type: 'string' },
-				edits: { type: 'array', items: { type: 'object' } },
+				edits: { type: 'array', items: { oneOf: Object.values(EDIT_SCHEMAS) } },
 				fence: FENCE_PROP
 			}
 		}
@@ -360,6 +426,70 @@ const standardError = (message: string): McpToolResult =>
 	errResult({ ok: false, error: message, issues: [{ path: '/fence/standard', message }] });
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+
+interface EditIssue {
+	readonly path: string;
+	readonly message: string;
+}
+
+const typeName = (value: unknown): string => {
+	if (value === null) return 'null';
+	if (Array.isArray(value)) return 'array';
+	return typeof value === 'number' && !Number.isFinite(value) ? String(value) : typeof value;
+};
+
+const isColor = (value: string): boolean => {
+	// Core trims a color before reading it, so a line break at either end needs its own check.
+	if (/[\n\r\u2028\u2029]/.test(value)) return false;
+	try {
+		parseSchematicColor(value);
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+function validateField(value: unknown, schema: FieldSchema, path: string, issues: EditIssue[]): void {
+	const types = [schema.type].flat();
+	if (!types.includes(typeName(value))) {
+		issues.push({ path, message: `Expected ${types.join(' or ')}, received ${typeName(value)}.` });
+	} else if (typeof value === 'string') {
+		const valid = schema === COLOR ? isColor(value) : schema.pattern === undefined || new RegExp(schema.pattern, 'u').test(value);
+		if (!valid) issues.push({ path, message: `Invalid value. ${schema.description}` });
+	} else if (Array.isArray(value)) {
+		value.forEach((item, i) => validateField(item, schema.items!, `${path}/${i}`, issues));
+	} else if (isObj(value)) {
+		for (const key of schema.required ?? []) {
+			if (value[key] === undefined) issues.push({ path: `${path}/${key}`, message: `${key} is required.` });
+		}
+		for (const [key, item] of Object.entries(value)) {
+			if (item === undefined) continue;
+			const known = schema.properties !== undefined && Object.hasOwn(schema.properties, key);
+			const field = known ? schema.properties[key] : schema.additionalProperties;
+			if (!field || (schema.propertyNames !== undefined && !new RegExp(schema.propertyNames.pattern, 'u').test(key))) {
+				issues.push({ path: `${path}/${key}`, message: `Unknown property "${key}".` });
+			} else {
+				validateField(item, field, `${path}/${key}`, issues);
+			}
+		}
+	}
+}
+
+/** Core applies edits without checking them, so nothing may reach it that the input schema does not allow. */
+function validateEdits(edits: readonly unknown[]): readonly EditIssue[] {
+	const issues: EditIssue[] = [];
+	edits.forEach((edit, i) => {
+		const path = `/edits/${i}`;
+		if (!isObj(edit)) {
+			issues.push({ path, message: `Expected object, received ${typeName(edit)}.` });
+		} else if (typeof edit.op !== 'string' || !Object.hasOwn(EDIT_SCHEMAS, edit.op)) {
+			issues.push({ path: `${path}/op`, message: `op must be one of: ${Object.keys(EDIT_SCHEMAS).join(', ')}.` });
+		} else {
+			validateField(edit, EDIT_SCHEMAS[edit.op as SchematicSourceEdit['op']], path, issues);
+		}
+	});
+	return issues;
+}
 
 type McpFence = SchematicFence & { readonly standard?: 'ieee' | 'iec' };
 
@@ -441,10 +571,10 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 		switch (name) {
 			case 'schemd_schema': {
 				if (typeof args.kind === 'string') {
-					const schema = SCHEMATIC_COMPONENT_SCHEMAS[args.kind as keyof typeof SCHEMATIC_COMPONENT_SCHEMAS];
-					if (schema === undefined) {
+					if (!Object.hasOwn(SCHEMATIC_COMPONENT_SCHEMAS, args.kind)) {
 						return errResult({ error: `Unknown component kind "${args.kind}".`, validKinds: COMPONENT_KINDS });
 					}
+					const schema = SCHEMATIC_COMPONENT_SCHEMAS[args.kind as keyof typeof SCHEMATIC_COMPONENT_SCHEMAS];
 					const opts = isObj(args.options) ? (args.options as Record<string, string>) : undefined;
 					try {
 						const ports = args.kind === 'ic' && opts === undefined ? [] : describeComponentPorts(args.kind, opts);
@@ -572,6 +702,10 @@ export function createSchemdMcpServer(serverOptions: SchemdMcpServerOptions = {}
 			case 'schemd_patch': {
 				if (typeof args.source !== 'string' || !Array.isArray(args.edits)) {
 					return errResult({ error: 'source (string) and edits (array) are required.' });
+				}
+				const issues = validateEdits(args.edits);
+				if (issues.length > 0) {
+					return errResult({ ok: false, error: `Invalid edit at ${issues[0]!.path}: ${issues[0]!.message}`, issues });
 				}
 				try {
 					const source = patchSchematicSource(args.source, args.edits as readonly SchematicSourceEdit[]);

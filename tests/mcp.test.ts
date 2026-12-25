@@ -156,6 +156,120 @@ describe('@schemd/mcp', () => {
 		expect(server.handleMessage({ jsonrpc: '2.0', id: 21, method: 'tools/call', params: { name: 'schemd_schema', arguments: { family: 'uml' } } })?.result).toBeDefined();
 	});
 
+	describe('schemd_patch edits', () => {
+		const source = 'resistor:R1 "1 k" at (100, 100) #amber\nresistor:R2 at (300, 100) #amber\nR1.out -> R2.in #amber\n';
+		const patch = (edit: unknown) => createSchemdMcpServer().callTool('schemd_patch', { source, edits: [edit] });
+		const component = { op: 'add-component', kind: 'resistor', id: 'R3', color: '#blue' };
+		const connection = { op: 'add-connection', from: 'R1.in', to: 'R2.out', color: '#blue' };
+		const injected = '#blue\rground:G9 at (400,400) #red';
+
+		it.each([
+			[component, 'resistor:R3 #blue'],
+			[{ ...component, label: '3 k', at: { x: 500, y: 100 }, options: { type: 'variable', orientation: 'down' } }, 'resistor:R3 "3 k" at (500, 100) #blue [type=variable orientation=down]'],
+			[{ ...component, kind: 'port', options: { width: 1 } }, 'port:R3 #blue [width=1]'],
+			[{ op: 'move-component', id: 'R1', x: 120.5, y: 80 }, 'resistor:R1 "1 k" at (120.5, 80) #amber'],
+			[{ op: 'set-label', id: 'R1', label: '2 k' }, 'resistor:R1 "2 k" at (100, 100) #amber'],
+			[{ op: 'set-label', id: 'R1' }, 'resistor:R1 at (100, 100) #amber'],
+			// A property explicitly set to undefined is the same as one left out.
+			[{ op: 'set-label', id: 'R1', label: undefined }, 'resistor:R1 at (100, 100) #amber'],
+			[{ op: 'set-option', id: 'R2', key: 'type', value: 'variable' }, 'resistor:R2 at (300, 100) #amber [type=variable]'],
+			[{ op: 'set-option', id: 'R2', key: 'type' }, 'resistor:R2 at (300, 100) #amber'],
+			[{ ...connection, options: ['ortho', 'net=N1', 'label="supply rail"'] }, 'R1.in -> R2.out #blue [ortho net=N1 label="supply rail"]']
+		])('applies %j', (edit, line) => {
+			const result = patch(edit);
+			expect(result.isError).toBeUndefined();
+			expect(result.structuredContent.ok).toBe(true);
+			expect((result.structuredContent.source as string).split('\n')).toContain(line);
+		});
+
+		it('applies both removals', () => {
+			expect(patch({ op: 'remove-connection', from: 'R1.out', to: 'R2.in' }).structuredContent.source).not.toContain('->');
+			expect(patch({ op: 'remove-component', id: 'R2' }).structuredContent.source).toBe('resistor:R1 "1 k" at (100, 100) #amber\n');
+			expect(patch({ op: 'remove-component', id: 'R2', removeConnections: false }).structuredContent.source).toContain('R1.out -> R2.in');
+		});
+
+		it.each([
+			[{ op: 'zap' }, '/op'],
+			[{ op: 'toString' }, '/op'],
+			[{ op: 1 }, '/op'],
+			[{}, '/op'],
+			[null, ''],
+			[['move-component'], ''],
+			[{ op: 'move-component', id: 'R1', x: 'a', y: 1 }, '/x'],
+			[{ op: 'move-component', id: 'R1', x: 1, y: null }, '/y'],
+			[{ op: 'move-component', id: 'R1', x: 1, y: Number.NaN }, '/y'],
+			[{ op: 'move-component', id: 'R1', x: Number.POSITIVE_INFINITY, y: 1 }, '/x'],
+			[{ op: 'move-component', id: 'R1', x: 1 }, '/y'],
+			[{ op: 'move-component', id: 'R1', x: 1, y: 1, at: { x: 1, y: 1 } }, '/at'],
+			[{ op: 'move-component', id: 'R1 ', x: 1, y: 1 }, '/id'],
+			[{ op: 'remove-component', id: 'R1', removeConnections: 'no' }, '/removeConnections'],
+			[{ op: 'set-label', id: 'R1', label: null }, '/label'],
+			[{ op: 'set-label', id: 'R1', label: 'a"b' }, '/label'],
+			[{ op: 'set-label', id: 'R1', label: 'a\rb' }, '/label'],
+			[{ op: 'set-label', id: 'R1', label: 'a\n' }, '/label'],
+			[{ op: 'set-option', id: 'R1', key: 'BAD', value: 1 }, '/key'],
+			[{ op: 'set-option', id: 'R1', key: 'type', value: 'a\u2028b' }, '/value'],
+			[{ op: 'set-option', id: 'R1', key: 'type', value: true }, '/value'],
+			[{ ...component, kind: 'resistor:R9' }, '/kind'],
+			[{ ...component, color: undefined }, '/color'],
+			[{ ...component, color: injected }, '/color'],
+			[{ ...component, color: '#blue\r' }, '/color'],
+			[{ ...component, color: '#blue [orientation=down]' }, '/color'],
+			[{ ...component, at: { x: 1 } }, '/at/y'],
+			[{ ...component, at: { x: 1, y: 1, z: 1 } }, '/at/z'],
+			[{ ...component, options: { type: ['fixed'] } }, '/options/type'],
+			[{ ...component, options: { 'type=fixed orientation': 'down' } }, '/options/type=fixed orientation'],
+			[{ ...component, constructor: 'x' }, '/constructor'],
+			[{ ...connection, from: 'R1' }, '/from'],
+			[{ ...connection, color: injected }, '/color'],
+			[{ ...connection, options: 'ortho' }, '/options'],
+			[{ ...connection, options: ['ortho', `ortho]${injected}`] }, '/options/1'],
+			[{ op: 'remove-connection', from: 'R1.out' }, '/to']
+		])('rejects %j at %s', (edit, path) => {
+			const result = patch(edit);
+			expect(result).toMatchObject({ isError: true, structuredContent: { ok: false, issues: [{ path: `/edits/0${path}` }] } });
+			expect(result.structuredContent.issues).toHaveLength(1);
+			expect(result.structuredContent.error).toContain(`/edits/0${path}`);
+			expect(result.structuredContent.source).toBeUndefined();
+		});
+
+		it('applies nothing when any edit is invalid, and reports every invalid edit', () => {
+			const edits = [{ op: 'set-label', id: 'R1', label: 'new' }, { op: 'zap' }, { op: 'move-component', id: 'R1', x: 'a', y: 'b' }];
+			const result = createSchemdMcpServer().handleMessage({
+				jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'schemd_patch', arguments: { source, edits } }
+			})?.result;
+			expect(result).toMatchObject({
+				isError: true,
+				structuredContent: { issues: [{ path: '/edits/1/op' }, { path: '/edits/2/x' }, { path: '/edits/2/y' }] }
+			});
+			expect(JSON.stringify(result)).not.toContain('resistor:R1');
+		});
+
+		it('describes every operation in the input schema', () => {
+			const tool = createSchemdMcpServer().tools.find((entry) => entry.name === 'schemd_patch')!;
+			const { edits } = tool.inputSchema.properties as {
+				edits: { items: { oneOf: { required: string[]; properties: { op: { const: string } }; additionalProperties: boolean }[] } };
+			};
+			expect(Object.fromEntries(edits.items.oneOf.map((edit) => [edit.properties.op.const, edit.required]))).toEqual({
+				'add-component': ['op', 'kind', 'id', 'color'],
+				'remove-component': ['op', 'id'],
+				'move-component': ['op', 'id', 'x', 'y'],
+				'set-label': ['op', 'id'],
+				'set-option': ['op', 'id', 'key'],
+				'add-connection': ['op', 'from', 'to', 'color'],
+				'remove-connection': ['op', 'from', 'to']
+			});
+			expect(edits.items.oneOf.every((edit) => edit.additionalProperties === false)).toBe(true);
+		});
+	});
+
+	it.each(['toString', 'constructor', '__proto__', 'hasOwnProperty'])('treats the inherited name %s as an unknown component kind', (kind) => {
+		expect(createSchemdMcpServer().callTool('schemd_schema', { kind })).toMatchObject({
+			isError: true,
+			structuredContent: { error: `Unknown component kind "${kind}".`, validKinds: expect.arrayContaining(['resistor']) }
+		});
+	});
+
 	it('rejects invalid standards in direct calls and JSON-RPC before invoking core', () => {
 		const server = createSchemdMcpServer();
 		for (const standard of [null, false, 1, {}, [], '', 'bogus']) {
