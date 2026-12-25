@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased]
+## [0.1.2] - 2026-12-25
 
 Validate `schemd_patch` edits by operation before any of them is applied. Unknown operations, missing or unknown properties, values of the wrong type, line breaks in text and colors that are not exactly one color now return an error with `issues` that point at each edit. Before, an unknown operation reported success, and a coordinate that was not a number wrote `NaN` into the source. Each item in the `options` of `add-connection` must be a single option.
 

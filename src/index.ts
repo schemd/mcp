@@ -36,7 +36,7 @@ import { layoutSchematic } from '@schemd/layout';
 /** MCP server metadata. */
 export const SERVER_INFO = Object.freeze({
 	name: '@schemd/mcp',
-	version: '0.1.1'
+	version: '0.1.2'
 });
 
 /** Supported MCP protocol revisions (newest preferred). */
